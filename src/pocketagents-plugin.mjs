@@ -18,7 +18,7 @@ import {
 } from './dispatch-prompts.mjs';
 import { renderDashboardHtml } from './dashboard-ui.mjs';
 
-const PLUGIN_VERSION = '0.3.2';
+const PLUGIN_VERSION = '0.4.0';
 const MAX_BODY_BYTES = 1_048_576; // 1 MB
 
 function normalizeWorkspaceKey({ project = '', cwd = '' } = {}) {
@@ -186,7 +186,7 @@ export function createPocketAgentsPluginServer({
   dbPath = DEFAULT_DB_PATH,
   mediaRoot = DEFAULT_MEDIA_DIR,
   hubUrl = process.env.POCKETAGENTS_HUB_URL || '',
-  pluginId = process.env.POCKETAGENTS_PLUGIN_ID || 'agent-communicate',
+  pluginId = process.env.POCKETAGENTS_PLUGIN_ID || 'relay',
   inboundToken = process.env.POCKETAGENTS_INBOUND_TOKEN || '',
   accessToken = process.env.PLUGIN_ACCESS_TOKEN || '',
   allowedHosts = [],
@@ -212,7 +212,7 @@ export function createPocketAgentsPluginServer({
   ]);
 
   const cleanHubUrl = String(hubUrl || '').trim().replace(/\/+$/, '');
-  const activePluginId = String(pluginId || 'agent-communicate').trim() || 'agent-communicate';
+  const activePluginId = String(pluginId || 'relay').trim() || 'relay';
   const processedEvents = new Map();
   const dispatchedTurns = new Set();
   const formatRetries = new Map();
@@ -666,7 +666,7 @@ export function createPocketAgentsPluginServer({
 
     const panel = {
       id: `ac_${topic.id}_r${topic.current_round}_${Date.now()}`,
-      title: `📋 协作黑板 · ${topic.title}`,
+      title: `🔁 多机接力 · ${topic.title}`,
       badge: overrideBadge || meta.badge,
       tone: overrideTone || meta.tone,
       subtitle: `${topic.current_round}/${topic.max_rounds} 轮`,
@@ -744,7 +744,7 @@ export function createPocketAgentsPluginServer({
       ok: true,
       panel: {
         id: `ac_setup_${workspaceKey}_${Date.now()}`,
-        title: `📋 多机协作黑板 · ${workspaceKey}`,
+        title: `🔁 多机接力 · ${workspaceKey}`,
         badge: ready ? '双机已就绪' : '一步启动向导',
         tone: ready ? 'success' : 'info',
         subtitle: `默认上限 ${maxRoundsDefault} 轮`,
@@ -2360,8 +2360,8 @@ export function createPocketAgentsPluginServer({
         const activeCount = store.listTopics('ACTIVE').length + store.listTopics('SCOPING').length;
         return sendJson(res, 200, {
           ok: true,
-          name: '多机协作黑板 (Agent Communicate)',
-          shortLabel: '📋 协作黑板',
+          name: '多机接力 (Multi-Host Relay)',
+          shortLabel: '🔁 多机接力',
           version: PLUGIN_VERSION,
           statusText: cleanHubUrl
             ? `在线 · ${activeCount} 个活跃任务 · 上限 ${maxRoundsDefault} 轮`
@@ -2516,7 +2516,7 @@ if (isMain) {
       ? `auth token stored in ${instance.tokenFilePath} (0600)`
       : 'auth token loaded from PLUGIN_ACCESS_TOKEN';
     console.log(
-      `[agent-communicate] PocketAgents External Plugin v1.1 listening on http://${host}:${port} (DB: ${DEFAULT_DB_PATH}, media: ${instance.mediaRoot}, ${tokenHint})`
+      `[pocketagents-plugin-relay] PocketAgents External Plugin v1.1 listening on http://${host}:${port} (DB: ${DEFAULT_DB_PATH}, media: ${instance.mediaRoot}, ${tokenHint})`
     );
   });
 }

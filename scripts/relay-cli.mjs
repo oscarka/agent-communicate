@@ -37,7 +37,7 @@ async function withLivePlugin(dbPath, fn) {
   const plugin = createPocketAgentsPluginServer({
     dbPath,
     hubUrl,
-    pluginId: 'agent-communicate',
+    pluginId: 'relay',
     inboundToken: 'pa_sandbox_token',
     maxRoundsDefault: 6,
   });

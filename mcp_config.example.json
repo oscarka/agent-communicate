@@ -4,7 +4,7 @@
       "command": "node",
       "args": [
         "--no-warnings",
-        "/path/to/agent-communicate/src/mcp-server.mjs"
+        "/path/to/pocketagents-plugin-relay/src/mcp-server.mjs"
       ]
     }
   }

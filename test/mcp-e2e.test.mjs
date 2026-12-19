@@ -69,7 +69,7 @@ test('MCP stdio server lists tools and enforces round limit + P2 rule over JSON-
 
   try {
     const init = await client.connect();
-    assert.equal(init.serverInfo.name, 'agent-communicate');
+    assert.equal(init.serverInfo.name, 'pocketagents-plugin-relay');
 
     const listed = await client.listTools();
     const names = listed.tools.map((t) => t.name).sort();

@@ -1,14 +1,14 @@
 /**
- * Built-in Web Launch Modal + Visual Blackboard Dashboard for agent-communicate.
+ * Built-in Web Launch Modal + Visual Relay Blackboard Dashboard for pocketagents-plugin-relay.
  * Served directly at GET / on the PocketAgents plugin server (zero external assets).
  */
-export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.3.2' } = {}) {
+export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.4.0' } = {}) {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>协作黑板 · Agent Communicate</title>
+  <title>多机接力 · Multi-Host Relay</title>
   <style>
     :root {
       --bg: #f4f7f8;
@@ -874,9 +874,9 @@ export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.
 <body>
   <div class="mobile-bar">
     <div class="brand">
-      <div class="brand-badge">协</div>
+      <div class="brand-badge">接</div>
       <div>
-        <div class="brand-title">多机协作黑板</div>
+        <div class="brand-title">多机接力</div>
         <div id="mobileStatus" class="brand-sub">加载中…</div>
       </div>
     </div>
@@ -886,10 +886,10 @@ export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-badge">协</div>
+        <div class="brand-badge">接</div>
         <div>
-          <div class="brand-title">Agent Communicate</div>
-          <div class="brand-sub">多机协作黑板 · v${pluginVersion}</div>
+          <div class="brand-title">Multi-Host Relay</div>
+          <div class="brand-sub">多机接力 · v${pluginVersion}</div>
         </div>
       </div>
 
@@ -916,7 +916,7 @@ export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.
       <header id="topbar" class="topbar">
         <div class="topbar-left">
           <div class="topbar-title-row">
-            <h1 id="activeTitle">多机协作黑板</h1>
+            <h1 id="activeTitle">多机接力</h1>
             <span id="activeStatusPill" class="pill pill-neutral">等待发起</span>
           </div>
           <div id="activeSub" class="topbar-sub">点击「新建协作任务」，一屏选好开发机、验收机、轮数和目标即可自动开跑</div>
@@ -1176,7 +1176,7 @@ export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.
       const topActions = document.getElementById('topbarActions');
 
       if (!state.activeBoard || !state.activeBoard.topic) {
-        document.getElementById('activeTitle').textContent = '多机协作黑板';
+        document.getElementById('activeTitle').textContent = '多机接力';
         const pill = document.getElementById('activeStatusPill');
         pill.className = 'pill pill-neutral';
         pill.textContent = '待发起任务';

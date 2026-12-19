@@ -1,11 +1,11 @@
 ---
-name: agent-communicate-builder
-description: Builder workflow for multi-agent collaboration via the agent-communicate blackboard. Use when acting as the Builder implementing changes on a dedicated branch, enforcing non-goals, running fresh build/test verification, and handing off to an independent Verifier.
+name: relay-builder
+description: Builder workflow for multi-host collaboration via the PocketAgents Multi-Host Relay (pocketagents-plugin-relay) blackboard. Use when acting as the Builder implementing changes on a dedicated branch, enforcing non-goals, running fresh build/test verification, and handing off to an independent Verifier.
 ---
 
-# Agent Communicate · Builder Workflow
+# Multi-Host Relay · Builder Workflow
 
-When assigned a Builder turn via the `agent-communicate` blackboard or PocketAgents relay:
+When assigned a Builder turn via the `pocketagents-plugin-relay` blackboard or PocketAgents relay:
 
 1. **Read the blackboard contract first**:
    - Respect `acceptance_criteria`, `non_goals`, and `locked_pass` decisions strictly. Never regress locked areas or expand into non-goals.

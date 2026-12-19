@@ -3,9 +3,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export const DEFAULT_STATE_DIR = path.resolve(
-  process.env.AGENT_BOARD_HOME || path.join(os.homedir(), '.agent-communicate')
-);
+function resolveDefaultStateDir() {
+  if (process.env.AGENT_BOARD_HOME) return path.resolve(process.env.AGENT_BOARD_HOME);
+  const nextDir = path.join(os.homedir(), '.pocketagents-relay');
+  const legacyDir = path.join(os.homedir(), '.agent-communicate');
+  if (!fs.existsSync(nextDir) && fs.existsSync(legacyDir)) return path.resolve(legacyDir);
+  return path.resolve(nextDir);
+}
+
+export const DEFAULT_STATE_DIR = resolveDefaultStateDir();
 
 export const DEFAULT_DB_PATH = process.env.AGENT_BOARD_DB
   ? path.resolve(process.env.AGENT_BOARD_DB)

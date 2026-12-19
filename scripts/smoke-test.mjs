@@ -159,7 +159,7 @@ async function runPluginTortureTests() {
   const plugin = createPocketAgentsPluginServer({
     dbPath,
     hubUrl: `http://127.0.0.1:${hubPort}`,
-    pluginId: 'agent-communicate',
+    pluginId: 'relay',
     inboundToken: 'pa_plg_smoke',
     accessToken: 'smoke_secret',
     maxRoundsDefault: 10,

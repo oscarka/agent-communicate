@@ -73,7 +73,7 @@ async function startPluginHarness({ accessToken = 'plugin_access_123' } = {}) {
     dbPath,
     mediaRoot,
     hubUrl: hub.url,
-    pluginId: 'agent-communicate',
+    pluginId: 'relay',
     inboundToken: 'pa_plg_secret',
     accessToken,
     maxRoundsDefault: 10,
@@ -116,7 +116,7 @@ test('full multi-machine PocketAgents v1.1 loop: fuzzy goal -> scope confirm -> 
     // 0. Health check
     const health = await (await fetch(`${h.baseUrl}/health`)).json();
     assert.equal(health.ok, true);
-    assert.equal(health.shortLabel, '📋 协作黑板');
+    assert.equal(health.shortLabel, '🔁 多机接力');
 
     // Unauthorized request rejected
     const unauth = await h.post('/api/panel', { event: 'manual_trigger' }, 'wrong-token');

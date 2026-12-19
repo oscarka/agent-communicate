@@ -1,11 +1,11 @@
 ---
-name: agent-communicate-verifier
-description: Independent read-only Verifier workflow with unattended Headless Chrome operation video (.mp4) and keyframe screenshot (.png) review. Use when verifying a Builder handoff on the agent-communicate blackboard or reviewing live mobile/desktop web UI quality.
+name: relay-verifier
+description: Independent read-only Verifier workflow with unattended Headless Chrome operation video (.mp4) and keyframe screenshot (.png) review. Use when verifying a Builder handoff on the PocketAgents Multi-Host Relay (pocketagents-plugin-relay) blackboard or reviewing live mobile/desktop web UI quality.
 ---
 
-# Agent Communicate · Verifier Workflow (Video + Screenshot Review)
+# Multi-Host Relay · Verifier Workflow (Video + Screenshot Review)
 
-When assigned a Verifier turn via the `agent-communicate` blackboard or PocketAgents relay:
+When assigned a Verifier turn via the `pocketagents-plugin-relay` blackboard or PocketAgents relay:
 
 1. **Read-only discipline**:
    - Never modify business code. Pull the Builder's branch, run the app locally, and verify live behavior as a real user.

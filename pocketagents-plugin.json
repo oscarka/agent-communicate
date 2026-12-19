@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "id": "agent-communicate",
+  "name": "多机协作黑板",
+  "shortLabel": "📋 协作黑板",
+  "icon": "📋",
+  "version": "0.3.0",
+  "description": "面向多台电脑的零依赖多 Agent 协作黑板：硬轮次上限、有证据才打回、无人值守 Chrome 录屏与截图审校，以及可视化的跨机接力启动台。",
+  "author": "oscarka",
+  "repository": "https://github.com/oscarka/agent-communicate",
+  "toolSubscriptions": [
+    "agent-communicate*",
+    "board*"
+  ],
+  "companionAntigravityPlugin": {
+    "dir": "agent-communicate",
+    "description": "自动同步多机协作黑板 MCP 工具、无人值守录屏器与 Builder / Verifier 协作技能"
+  },
+  "hostComponents": [
+    {
+      "id": "verify-recorder",
+      "name": "无人值守 Chrome 录屏与截图引擎",
+      "entry": "src/verify-recorder.mjs",
+      "purpose": "在后台无头 Chrome 中按手机视口模拟点击操作，生成 recording.mp4 实操视频、关键帧 PNG 截图与 DOM/Console/HTTP 体检报告"
+    },
+    {
+      "id": "blackboard-relay",
+      "name": "多机协作黑板与网页大屏服务",
+      "entry": "src/pocketagents-plugin.mjs",
+      "purpose": "连接 PocketAgents Hub 实现 Builder 与 Verifier 跨电脑自动接力，并提供可在线播放每轮录屏的网页黑板"
+    }
+  ],
+  "studioPanel": {
+    "title": "多机协作启动台",
+    "subtitle": "一屏选好开发机、验收机、轮数和目标，直接启动跨电脑自动接力（所有改动仅推独立分支，绝不改 main）",
+    "showBalanceBanner": false,
+    "supportsAssetLibrary": false,
+    "supportsAttachmentUpload": false,
+    "externalPluginId": "agent-communicate",
+    "openWebLabel": "📋 打开可视化黑板 & 看录屏 ↗",
+    "promptLabel": "✍️ 你想让它们做什么？（直接写大白话目标）",
+    "promptPlaceholder": "例如：优化移动端核心结果页排版与导出清晰度，确保 390px 视口下不裁切、无横向溢出。",
+    "modes": [
+      {
+        "id": "multi-relay",
+        "label": "🚀 发起多机协作",
+        "actionId": "studio_launch",
+        "executeLabel": "🚀 开始多机协作",
+        "fields": [
+          {
+            "key": "builder",
+            "label": "1. 开发机（Builder · 负责改代码）",
+            "type": "session_select",
+            "default": ""
+          },
+          {
+            "key": "verifier",
+            "label": "2. 验收机（Verifier · 录屏看视频审校）",
+            "type": "session_select",
+            "default": ""
+          },
+          {
+            "key": "max_rounds",
+            "label": "3. 最大轮数（满轮自动锁死防空转）",
+            "type": "select",
+            "default": "10",
+            "options": [
+              { "value": "4", "label": "4 轮 · 快速" },
+              { "value": "6", "label": "6 轮 · 常规" },
+              { "value": "10", "label": "10 轮 · 推荐" },
+              { "value": "15", "label": "15 轮 · 深度" }
+            ]
+          },
+          {
+            "key": "start_mode",
+            "label": "4. 启动方式",
+            "type": "select",
+            "default": "scoping",
+            "options": [
+              { "value": "scoping", "label": "先确认范围再开跑（推荐）" },
+              { "value": "direct", "label": "直接开跑第 1 轮" }
+            ]
+          }
+        ],
+        "executePromptTemplate": "请调用 agent-communicate 黑板工具发起一个最多 {max_rounds} 轮的协作任务（模式：{start_mode}，开发机：{builder}，验收机：{verifier}），目标：{prompt}。若尚未连接多机接力服务，请先在当前会话生成冻结契约（验收标准与明确不做清单）等我确认。"
+      },
+      {
+        "id": "intervene",
+        "label": "💬 黑板插话纠偏",
+        "actionId": "studio_intervene",
+        "executeLabel": "💬 发送插话到黑板",
+        "fields": [
+          {
+            "key": "non_goal",
+            "label": "顺手新增一条「明确不做」边界（可选）",
+            "type": "text",
+            "default": ""
+          },
+          {
+            "key": "extra_rounds",
+            "label": "顺手追加轮数（可选）",
+            "type": "select",
+            "default": "0",
+            "options": [
+              { "value": "0", "label": "不加轮数" },
+              { "value": "2", "label": "+2 轮" },
+              { "value": "4", "label": "+4 轮" }
+            ]
+          }
+        ],
+        "executePromptTemplate": "请先调用 agent-communicate 的 read_board 查看当前活跃协作任务，并把以下老板最高优先级指令写入黑板执行：{prompt}（新增不做项：{non_goal}，追加轮数：{extra_rounds}）。"
+      }
+    ],
+    "quickActions": [
+      {
+        "id": "board-status",
+        "label": "📋 查看黑板进度",
+        "prompt": "请调用 agent-communicate 的 read_board 工具，简明汇报当前最新协作任务的轮次进度、已锁定通过项以及待修复的 P0/P1 问题。"
+      },
+      {
+        "id": "record-ui",
+        "label": "🎬 录屏审校当前页面",
+        "prompt": "请调用 agent-communicate 的 record_ui_session 工具对当前本地运行的应用录制一段 390x844 手机端操作视频（recording.mp4）和关键帧截图，再用 read_file 亲自观看视频与截图，按 P0/P1/P2 给出带证据的真实体验评审。"
+      }
+    ]
+  }
+}

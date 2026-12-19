@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "board": {
+      "command": "node",
+      "args": [
+        "--no-warnings",
+        "/path/to/agent-communicate/src/mcp-server.mjs"
+      ]
+    }
+  }
+}

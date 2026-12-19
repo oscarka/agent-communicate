@@ -1,0 +1,14 @@
+{
+  "name": "agent-communicate",
+  "displayName": "Agent Communicate · 多机协作黑板",
+  "version": "0.3.0",
+  "description": "Zero-dependency multi-agent collaboration blackboard with hard round caps, evidence-gated reviews, and unattended Headless Chrome video recording.",
+  "logo": "assets/logo.svg",
+  "author": "oscarka",
+  "repository": "https://github.com/oscarka/agent-communicate",
+  "suggestedPrompts": [
+    "读取当前协作黑板进度并汇报待解决的 P0/P1 问题",
+    "用无人值守录屏工具给当前页面录一段 390x844 手机端操作视频并做体验审校",
+    "针对当前项目创建一个最多 10 轮的多 Agent 协作契约（含验收标准与不做清单）"
+  ]
+}

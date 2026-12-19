@@ -1,0 +1,8 @@
+node_modules/
+data/
+sandbox-tests/
+.env
+.DS_Store
+*.db
+*.db-wal
+*.db-shm

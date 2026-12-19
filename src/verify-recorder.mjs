@@ -302,18 +302,31 @@ async function launchHeadlessChrome(chromeBin, width, height) {
   return { proc, wsUrl, userDataDir, cleanup };
 }
 
-function encodeFramesToMp4({ ffmpegBin, frames, outMp4Path }) {
+function encodeFramesToMp4({ ffmpegBin, frames, outMp4Path, workDir }) {
   if (!ffmpegBin) {
     return { ok: false, reason: 'ffmpeg not found on PATH' };
   }
   if (!frames || frames.length === 0) {
     return { ok: false, reason: 'No screencast frames captured' };
   }
-
-  const concatFile = path.join(path.dirname(frames[0].file), 'concat.txt');
+  const realWorkDir = fs.realpathSync(workDir);
+  const concatFile = path.join(realWorkDir, 'concat.txt');
+  const SAFE_BASENAME_RE = /^[A-Za-z0-9._-]+$/;
   const lines = [];
+  const safeNames = [];
+
   for (let i = 0; i < frames.length; i += 1) {
     const f = frames[i];
+    const rawFile = String(f.file || '');
+    if (/[\r\n\0]/.test(rawFile)) {
+      throw new Error('Blocked frame path containing control characters');
+    }
+    const realFrame = fs.realpathSync(rawFile);
+    const rel = path.relative(realWorkDir, realFrame);
+    if (rel.startsWith('..') || path.isAbsolute(rel) || rel.includes(path.sep) || !SAFE_BASENAME_RE.test(rel)) {
+      throw new Error(`Blocked frame file outside work directory: ${rel}`);
+    }
+    safeNames.push(rel);
     let durSec = 0.8;
     if (i < frames.length - 1) {
       const deltaMs = frames[i + 1].ts - f.ts;
@@ -321,13 +334,11 @@ function encodeFramesToMp4({ ffmpegBin, frames, outMp4Path }) {
     } else {
       durSec = 1.2; // Hold final frame briefly so reviewers can read end state clearly
     }
-    const escaped = f.file.replace(/'/g, "'\\''");
-    lines.push(`file '${escaped}'`);
+    lines.push(`file '${rel}'`);
     lines.push(`duration ${durSec.toFixed(3)}`);
   }
   // FFmpeg concat demuxer requires repeating the final file without duration
-  const lastEscaped = frames[frames.length - 1].file.replace(/'/g, "'\\''");
-  lines.push(`file '${lastEscaped}'`);
+  lines.push(`file '${safeNames[safeNames.length - 1]}'`);
   fs.writeFileSync(concatFile, `${lines.join('\n')}\n`, 'utf8');
 
   const res = spawnSync(
@@ -336,10 +347,8 @@ function encodeFramesToMp4({ ffmpegBin, frames, outMp4Path }) {
       '-y',
       '-f',
       'concat',
-      '-safe',
-      '0',
       '-i',
-      concatFile,
+      'concat.txt',
       '-vf',
       'fps=15,scale=trunc(iw/2)*2:trunc(ih/2)*2',
       '-c:v',
@@ -354,7 +363,7 @@ function encodeFramesToMp4({ ffmpegBin, frames, outMp4Path }) {
       '+faststart',
       outMp4Path,
     ],
-    { encoding: 'utf8', timeout: 60000 }
+    { cwd: realWorkDir, encoding: 'utf8', timeout: 60000 }
   );
 
   if (res.status !== 0) {
@@ -415,10 +424,77 @@ export async function recordUiSession({
   const exceptions = [];
   const httpErrors = [];
   const failedRequests = [];
+  const blockedRequests = [];
   const frames = [];
   const screenshots = [];
   const stepResults = [];
   let pendingRequests = 0;
+
+  // Build pinned loopback port allowlist from initial URL, goto steps, and explicit host:port entries
+  const allowedLoopbackPorts = new Set();
+  const addPinnedPort = (uStr) => {
+    try {
+      const parsed = new URL(uStr);
+      const h = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+      if (LOOPBACK_HOSTS.has(h) || LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+        const effPort = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+        allowedLoopbackPorts.add(effPort);
+      }
+    } catch {
+      // ignore
+    }
+  };
+  addPinnedPort(safeUrl);
+  for (const step of steps || []) {
+    if (String(step?.action || '').toLowerCase() === 'goto' && step.url) {
+      addPinnedPort(step.url);
+    }
+  }
+  const hostPortEntries = [
+    ...String(process.env.AGENT_VERIFY_ALLOWED_HOSTS || '').split(','),
+    ...(allowedHosts || []),
+  ]
+    .map((s) => String(s || '').trim().toLowerCase())
+    .filter(Boolean);
+  const cleanExtraHosts = [];
+  for (const entry of hostPortEntries) {
+    const colonIdx = entry.lastIndexOf(':');
+    if (colonIdx > 0 && !entry.endsWith(']')) {
+      const hPart = entry.slice(0, colonIdx).replace(/^\[|\]$/g, '');
+      const pPart = entry.slice(colonIdx + 1);
+      if (hPart) cleanExtraHosts.push(hPart);
+      if (/^\d+$/.test(pPart) && LOOPBACK_HOSTS.has(hPart)) {
+        allowedLoopbackPorts.add(pPart);
+      }
+    } else {
+      cleanExtraHosts.push(entry.replace(/^\[|\]$/g, ''));
+    }
+  }
+
+  function isSubrequestAllowed(reqUrl, resourceType = '') {
+    if (!reqUrl) return { ok: false, reason: 'Empty URL' };
+    if (reqUrl === 'about:blank') return { ok: true };
+    if ((reqUrl.startsWith('data:') || reqUrl.startsWith('blob:')) && resourceType !== 'Document') {
+      return { ok: true };
+    }
+    let validated;
+    try {
+      validated = new URL(validateRecorderUrl(reqUrl, cleanExtraHosts));
+    } catch (err) {
+      return { ok: false, reason: err.message };
+    }
+    const h = validated.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (LOOPBACK_HOSTS.has(h) || LOOPBACK_HOSTS.has(validated.hostname.toLowerCase())) {
+      const effPort = validated.port || (validated.protocol === 'https:' ? '443' : '80');
+      if (allowedLoopbackPorts.size > 0 && !allowedLoopbackPorts.has(effPort)) {
+        return {
+          ok: false,
+          reason: `Blocked cross-port loopback request to ${h}:${effPort} (pinned ports: ${[...allowedLoopbackPorts].join(',')})`,
+        };
+      }
+    }
+    return { ok: true };
+  }
 
   try {
     chrome = await launchHeadlessChrome(chromeBin, width, height);
@@ -436,6 +512,29 @@ export async function recordUiSession({
     await send('Runtime.enable');
     await send('Log.enable');
     await send('Network.enable');
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+
+    // Intercept ALL network requests (including HTTP 302 redirects, iframes, and subresources)
+    client.on('Fetch.requestPaused', (params, sid) => {
+      if (sid !== sessionId) return;
+      const reqUrl = String(params.request?.url || '');
+      const resourceType = String(params.resourceType || '');
+      const verdict = isSubrequestAllowed(reqUrl, resourceType);
+      if (!verdict.ok) {
+        blockedRequests.push({
+          ts: Date.now(),
+          url: reqUrl,
+          resourceType,
+          reason: verdict.reason,
+        });
+        void send('Fetch.failRequest', {
+          requestId: params.requestId,
+          errorReason: 'BlockedByClient',
+        }).catch(() => {});
+        return;
+      }
+      void send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+    });
 
     await send('Emulation.setDeviceMetricsOverride', {
       width,
@@ -790,19 +889,22 @@ export async function recordUiSession({
       await send('Page.stopScreencast').catch(() => {});
     }
 
-    // If page was completely static and screencast emitted 0 frames, seed from viewport PNGs
+    // If page was completely static and screencast emitted 0 frames, copy viewport PNGs into framesDir
     if (recordVideo && frames.length === 0 && screenshots.length > 0) {
       const viewportShots = screenshots.filter((s) => !s.fullPage);
       const source = viewportShots.length > 0 ? viewportShots : [screenshots[0]];
-      for (const s of source) {
-        frames.push({ file: s.path, ts: Date.now() });
+      for (let i = 0; i < source.length; i += 1) {
+        const s = source[i];
+        const copyPath = path.join(framesDir, `fallback-${String(i + 1).padStart(5, '0')}.png`);
+        fs.copyFileSync(s.path, copyPath);
+        frames.push({ file: copyPath, ts: Date.now() });
       }
     }
 
     const finalAudit = await collectDomAudit();
     const mp4Path = path.join(safeOutDir, 'recording.mp4');
     const videoResult = recordVideo
-      ? encodeFramesToMp4({ ffmpegBin, frames, outMp4Path: mp4Path })
+      ? encodeFramesToMp4({ ffmpegBin, frames, outMp4Path: mp4Path, workDir: framesDir })
       : { ok: false, reason: 'recordVideo=false' };
 
     const report = {
@@ -819,6 +921,7 @@ export async function recordUiSession({
         exceptionCount: exceptions.length,
         httpErrorCount: httpErrors.length,
         failedRequestCount: failedRequests.length,
+        blockedRequestCount: blockedRequests.length,
         maxOverflowX: Math.max(
           finalAudit.overflowX || 0,
           ...screenshots.map((s) => s.audit?.overflowX || 0)
@@ -830,6 +933,7 @@ export async function recordUiSession({
       exceptions,
       httpErrors,
       failedRequests,
+      blockedRequests,
     };
 
     const reportPath = path.join(safeOutDir, 'report.json');
@@ -856,8 +960,16 @@ if (isMain) {
     console.error('Usage: node --no-warnings src/verify-recorder.mjs <scenario.json>');
     process.exit(1);
   }
-  const spec = JSON.parse(fs.readFileSync(scenarioFile, 'utf8'));
-  const { reportPath, report } = await recordUiSession(spec);
+  const rawSpec = JSON.parse(fs.readFileSync(scenarioFile, 'utf8'));
+  // Strictly whitelist user-facing scenario fields; NEVER let scenario.json override allowedOutRoot or allowedHosts!
+  const { reportPath, report } = await recordUiSession({
+    url: rawSpec.url,
+    outDir: rawSpec.outDir,
+    viewport: rawSpec.viewport,
+    steps: rawSpec.steps,
+    recordVideo: rawSpec.recordVideo,
+    stepDelayMs: rawSpec.stepDelayMs,
+  });
   console.log(
     JSON.stringify(
       {

@@ -268,6 +268,34 @@ test('enforces turn-role ownership, validates git branches, and locks DB file pe
         }),
       (err) => err instanceof BoardGuardError && err.code === 'WRONG_TURN_ROLE'
     );
+
+    // State machine guards: cannot revive APPROVED/ACTIVE topics via submitScopeProposal or confirmScope
+    assert.throws(
+      () =>
+        store.submitScopeProposal({
+          topic_id: topic.id,
+          summary: 'Try to overwrite active topic',
+          acceptance_criteria: ['Hijacked'],
+          non_goals: ['None'],
+        }),
+      (err) => err instanceof BoardGuardError && err.code === 'INVALID_STATE'
+    );
+    assert.throws(
+      () => store.confirmScope({ topic_id: topic.id }),
+      (err) => err instanceof BoardGuardError && err.code === 'INVALID_STATE'
+    );
+
+    // Lease release MUST require holder and match owner unless force=true
+    store.acquireLease({ topic_id: topic.id, holder: 'builder-1', paths: ['src/index.ts'] });
+    assert.throws(
+      () => store.releaseLease({ topic_id: topic.id }),
+      (err) => err instanceof BoardGuardError && err.code === 'INVALID_INPUT'
+    );
+    assert.throws(
+      () => store.releaseLease({ topic_id: topic.id, holder: 'other-agent' }),
+      (err) => err instanceof BoardGuardError && err.code === 'LEASE_NOT_OWNER'
+    );
+    store.releaseLease({ topic_id: topic.id, holder: 'builder-1' });
   } finally {
     cleanup();
   }

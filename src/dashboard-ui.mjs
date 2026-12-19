@@ -1107,8 +1107,8 @@ export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.
     }
 
     function mediaUrl(topicId, filePath) {
-      if (state.board && state.board.mediaUrls && state.board.mediaUrls[filePath]) {
-        return state.board.mediaUrls[filePath];
+      if (state.activeBoard && state.activeBoard.mediaUrls && state.activeBoard.mediaUrls[filePath]) {
+        return state.activeBoard.mediaUrls[filePath];
       }
       const q = new URLSearchParams({ topicId, file: filePath });
       return '/api/media?' + q.toString();
@@ -1338,7 +1338,7 @@ export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.
             const vUrl = mediaUrl(topic.id, videos[0]);
             html += '<div class="video-card">' +
               '<video controls playsinline preload="metadata" src="' + esc(vUrl) + '"></video>' +
-              '<div class="video-caption"><span>🎬 实操录屏</span><a href="' + esc(vUrl) + '" target="_blank" style="color:#5eead4;text-decoration:none;">原视频 ↗</a></div>' +
+              '<div class="video-caption"><span>🎬 实操录屏</span><a href="' + esc(vUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#5eead4;text-decoration:none;">原视频 ↗</a></div>' +
             '</div>';
           }
           if (images.length) {

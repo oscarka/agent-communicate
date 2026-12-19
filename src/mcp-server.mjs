@@ -14,9 +14,39 @@ const SERVER_INFO = {
 
 const store = new BlackboardStore(DEFAULT_DB_PATH);
 
-function ok(payload) {
+function decorateMcpResult(toolName, raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const topicObj = raw.topic && typeof raw.topic === 'object' ? raw.topic : null;
+  const firstTopic = Array.isArray(raw.topics) && raw.topics.length > 0 ? raw.topics[0] : null;
+  const status =
+    (typeof raw.status === 'string' && raw.status) ||
+    (topicObj && typeof topicObj.status === 'string' && topicObj.status) ||
+    (raw.video?.ok ? 'recorded' : Array.isArray(raw.topics) ? `${raw.topics.length}_topics` : 'ok');
+  const taskId =
+    (typeof raw.task_id === 'string' && raw.task_id) ||
+    (topicObj && typeof topicObj.id === 'string' && topicObj.id) ||
+    (typeof raw.topic_id === 'string' && raw.topic_id) ||
+    (firstTopic && typeof firstTopic.id === 'string' && firstTopic.id) ||
+    '';
+  const nextAction =
+    (typeof raw.next_action === 'string' && raw.next_action) ||
+    (topicObj && typeof topicObj.next_turn_role === 'string' && `next_turn:${topicObj.next_turn_role}`) ||
+    (typeof raw.notice === 'string' && raw.notice.slice(0, 180)) ||
+    (raw.video?.ok ? 'inspect_recording_mp4' : '');
+
   return {
-    content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+    tool: toolName,
+    status,
+    ...(taskId ? { task_id: taskId } : {}),
+    ...(nextAction ? { next_action: nextAction } : {}),
+    ...raw,
+  };
+}
+
+function ok(payload, toolName = '') {
+  const decorated = toolName ? decorateMcpResult(toolName, payload) : payload;
+  return {
+    content: [{ type: 'text', text: JSON.stringify(decorated, null, 2) }],
   };
 }
 
@@ -104,24 +134,22 @@ const TOOLS = [
         holder: { type: 'string', minLength: 1, description: 'Agent/conversation identifier, e.g. builder-tab-1.' },
         paths: { type: 'array', items: { type: 'string' }, default: [], description: 'Files or directories you plan to edit.' },
         ttl_minutes: { type: 'integer', minimum: 1, maximum: 120, default: 20 },
-        force: { type: 'boolean', default: false, description: 'Force-override another lease (gatekeeper/human only).' },
       },
     },
-    handler: (args) => store.acquireLease(args || {}),
+    handler: (args) => store.acquireLease({ ...(args || {}), force: false }),
   },
   {
     name: 'release_lease',
-    description: 'Release an advisory edit lease on a topic.',
+    description: 'Release an advisory edit lease owned by your holder ID on a topic.',
     inputSchema: {
       type: 'object',
-      required: ['topic_id'],
+      required: ['topic_id', 'holder'],
       properties: {
         topic_id: { type: 'string', minLength: 1 },
-        holder: { type: 'string' },
-        force: { type: 'boolean', default: false },
+        holder: { type: 'string', minLength: 1, description: 'Must match the current lease holder.' },
       },
     },
-    handler: (args) => store.releaseLease(args || {}),
+    handler: (args) => store.releaseLease({ ...(args || {}), force: false }),
   },
   {
     name: 'submit_handoff',
@@ -381,7 +409,7 @@ async function handleRequest(req) {
       const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
       let result;
       try {
-        result = ok(await tool.handler(args));
+        result = ok(await tool.handler(args), toolName);
       } catch (err) {
         result = fail(err);
       }

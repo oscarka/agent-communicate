@@ -47,7 +47,10 @@ async function withLivePlugin(dbPath, fn) {
   async function post(endpoint, body) {
     const r = await fetch(`${pluginUrl}${endpoint}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${plugin.accessToken}`,
+      },
       body: JSON.stringify(body),
     });
     return { status: r.status, data: await r.json() };

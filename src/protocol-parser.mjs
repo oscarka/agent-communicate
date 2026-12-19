@@ -1,16 +1,18 @@
 /**
- * Fail-closed parser for structured Agent Blackboard blocks embedded in
- * PocketAgents `lastOutput` text.
+ * Fail-closed, linear-time O(n) parser (zero regex backtracking / ReDoS-safe)
+ * for structured Agent Blackboard blocks embedded in PocketAgents output text.
  *
  * Supported formats:
  *   1. Explicit markers:
- *      <<<AGENT_BOARD_CONTRACT
- *      { ...json... }
- *      >>>
- *      <<<AGENT_BOARD_HANDOFF ... >>>
- *      <<<AGENT_BOARD_REVIEW ... >>>
+ *      <<<AGENT_BOARD_CONTRACT { ...json... } >>>
+ *      <<<AGENT_BOARD_HANDOFF { ...json... } >>>
+ *      <<<AGENT_BOARD_REVIEW { ...json... } >>>
  *   2. Standard markdown json fence containing `"board_event": "contract"|"handoff"|"review"`.
  */
+
+const MAX_SCAN_CHARS = 256_000;
+const MARKER_PREFIX = '<<<AGENT_BOARD_';
+const VALID_KINDS = new Set(['contract', 'handoff', 'review']);
 
 function tryParseJson(raw) {
   const cleaned = String(raw || '').trim();
@@ -23,52 +25,101 @@ function tryParseJson(raw) {
   }
 }
 
-export function extractBoardBlock(text = '', expectedKind = '') {
-  const src = String(text || '');
-  if (!src.trim()) {
-    return { ok: false, reason: 'EMPTY_OUTPUT', message: 'Agent reply was empty.' };
+function findLastMarkerBlock(src) {
+  const upper = src.toUpperCase();
+  let cursor = 0;
+  let last = null;
+
+  while (cursor < upper.length) {
+    const start = upper.indexOf(MARKER_PREFIX, cursor);
+    if (start === -1) break;
+
+    const kindStart = start + MARKER_PREFIX.length;
+    let kindEnd = kindStart;
+    while (kindEnd < upper.length) {
+      const ch = upper.charCodeAt(kindEnd);
+      if (ch >= 65 && ch <= 90) {
+        kindEnd += 1;
+      } else {
+        break;
+      }
+    }
+    const kind = upper.slice(kindStart, kindEnd).toLowerCase();
+    if (!VALID_KINDS.has(kind)) {
+      cursor = kindStart;
+      continue;
+    }
+
+    const end = upper.indexOf('>>>', kindEnd);
+    if (end === -1) break;
+
+    last = { kind, body: src.slice(kindEnd, end) };
+    cursor = end + 3;
   }
 
-  // 1. Check explicit <<<AGENT_BOARD_<KIND> ... >>> markers (take the LAST match in case prompt echoed an example)
-  const markerRe = /<<<AGENT_BOARD_(CONTRACT|HANDOFF|REVIEW)\s*([\s\S]*?)>>>/gi;
-  let lastMatch = null;
-  for (const m of src.matchAll(markerRe)) {
-    lastMatch = m;
+  return last;
+}
+
+function findLastJsonFenceBlock(src) {
+  let cursor = 0;
+  let lastFenceObj = null;
+
+  while (cursor < src.length) {
+    const open = src.indexOf('```', cursor);
+    if (open === -1) break;
+    let bodyStart = open + 3;
+    const afterTicks = src.slice(bodyStart, bodyStart + 4).toLowerCase();
+    if (afterTicks === 'json') {
+      bodyStart += 4;
+    }
+    const close = src.indexOf('```', bodyStart);
+    if (close === -1) break;
+
+    const parsed = tryParseJson(src.slice(bodyStart, close));
+    if (parsed && typeof parsed.board_event === 'string') {
+      const kind = parsed.board_event.trim().toLowerCase();
+      if (VALID_KINDS.has(kind)) {
+        lastFenceObj = { kind, data: parsed };
+      }
+    }
+    cursor = close + 3;
   }
+
+  return lastFenceObj;
+}
+
+export function extractBoardBlock(text = '', expectedKind = '') {
+  const raw = String(text || '');
+  if (!raw.trim()) {
+    return { ok: false, reason: 'EMPTY_OUTPUT', message: 'Agent reply was empty.' };
+  }
+  const src = raw.length > MAX_SCAN_CHARS ? raw.slice(0, MAX_SCAN_CHARS) : raw;
+
+  // 1. Check explicit <<<AGENT_BOARD_<KIND> ... >>> markers (linear O(n) scan; takes last valid block)
+  const lastMatch = findLastMarkerBlock(src);
   if (lastMatch) {
-    const kind = lastMatch[1].toLowerCase();
-    const parsed = tryParseJson(lastMatch[2]);
+    const parsed = tryParseJson(lastMatch.body);
     if (!parsed) {
       return {
         ok: false,
         reason: 'INVALID_JSON',
-        kind,
-        message: `Found <<<AGENT_BOARD_${kind.toUpperCase()}>>> marker but JSON failed to parse.`,
+        kind: lastMatch.kind,
+        message: `Found <<<AGENT_BOARD_${lastMatch.kind.toUpperCase()}>>> marker but JSON failed to parse.`,
       };
     }
-    if (expectedKind && kind !== expectedKind) {
+    if (expectedKind && lastMatch.kind !== expectedKind) {
       return {
         ok: false,
         reason: 'WRONG_KIND',
-        kind,
-        message: `Expected '${expectedKind}' block but received '${kind}'.`,
+        kind: lastMatch.kind,
+        message: `Expected '${expectedKind}' block but received '${lastMatch.kind}'.`,
       };
     }
-    return { ok: true, kind, data: parsed };
+    return { ok: true, kind: lastMatch.kind, data: parsed };
   }
 
-  // 2. Fallback: look for ```json ... ``` blocks containing board_event
-  const fenceRe = /```(?:json)?\s*([\s\S]*?)```/gi;
-  let lastFenceObj = null;
-  for (const m of src.matchAll(fenceRe)) {
-    const parsed = tryParseJson(m[1]);
-    if (parsed && typeof parsed.board_event === 'string') {
-      const kind = parsed.board_event.trim().toLowerCase();
-      if (['contract', 'handoff', 'review'].includes(kind)) {
-        lastFenceObj = { kind, data: parsed };
-      }
-    }
-  }
+  // 2. Fallback: look for ```json ... ``` blocks containing board_event (linear O(n) scan)
+  const lastFenceObj = findLastJsonFenceBlock(src);
   if (lastFenceObj) {
     if (expectedKind && lastFenceObj.kind !== expectedKind) {
       return {

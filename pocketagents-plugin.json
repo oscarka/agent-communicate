@@ -108,7 +108,7 @@
             ]
           }
         ],
-        "executePromptTemplate": "请先调用 agent-communicate 的 read_board 查看当前活跃协作任务，并把以下老板最高优先级指令写入黑板执行：{prompt}（新增不做项：{non_goal}，追加轮数：{extra_rounds}）。"
+        "executePromptTemplate": "请先调用 board 的 read_board 查看当前活跃协作任务，并按老板最高优先级指令调整当前工作：{prompt}。若填写了不做项（{non_goal}），请调用 lock_decision(kind='scope_boundary') 记入黑板防越界；注意追加轮数（{extra_rounds}）或人工强行批准仅限人类通过多机接力服务、网页黑板或命令行 `npm run board -- intervene` 执行，AI 不可代审。"
       }
     ],
     "quickActions": [

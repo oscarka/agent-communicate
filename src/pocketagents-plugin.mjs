@@ -105,8 +105,51 @@ function sendJson(res, statusCode, payload) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
   });
   res.end(body);
+}
+
+function sessionMatchesBinding(binding, hostId = '', agentId = '') {
+  if (!binding || !hostId || !agentId) return false;
+  if (String(binding.host_id || '') !== String(hostId)) return false;
+  const boundAgent = String(binding.agent_id || '');
+  const actualAgent = String(agentId);
+  return (
+    boundAgent === actualAgent ||
+    boundAgent.endsWith(`:${actualAgent}`) ||
+    actualAgent.endsWith(`:${boundAgent}`)
+  );
+}
+
+function extractBoardBlockFromBody(body, expectedKind) {
+  const candidates = [];
+  if (typeof body?.fullOutput === 'string' && body.fullOutput.trim()) {
+    candidates.push(body.fullOutput);
+  }
+  if (typeof body?.lastOutput === 'string' && body.lastOutput.trim()) {
+    candidates.push(body.lastOutput);
+  }
+  if (Array.isArray(body?.recentTurns)) {
+    for (let i = body.recentTurns.length - 1; i >= 0; i -= 1) {
+      const turn = body.recentTurns[i];
+      if (turn && turn.role === 'assistant') {
+        const txt = String(turn.text || turn.content || '').trim();
+        if (txt) {
+          candidates.push(txt);
+          break;
+        }
+      }
+    }
+  }
+  let firstFailure = null;
+  for (const text of candidates) {
+    const res = extractBoardBlock(text, expectedKind);
+    if (res.ok) return res;
+    if (!firstFailure) firstFailure = res;
+  }
+  return firstFailure || extractBoardBlock('', expectedKind);
 }
 
 function shortHash(text = '') {
@@ -169,17 +212,10 @@ export function createPocketAgentsPluginServer({
   ]);
 
   const cleanHubUrl = String(hubUrl || '').trim().replace(/\/+$/, '');
-  let activePluginId = String(pluginId || 'agent-communicate').trim() || 'agent-communicate';
+  const activePluginId = String(pluginId || 'agent-communicate').trim() || 'agent-communicate';
   const processedEvents = new Map();
   const dispatchedTurns = new Set();
   const formatRetries = new Map();
-
-  function syncPluginIdFromBody(body) {
-    const incoming = String(body?.pluginId || '').trim();
-    if (incoming && /^[a-z0-9][a-z0-9_-]{0,47}$/i.test(incoming)) {
-      activePluginId = incoming;
-    }
-  }
 
   function rememberProcessed(key) {
     const now = Date.now();
@@ -757,6 +793,12 @@ export function createPocketAgentsPluginServer({
       return { ok: true, panel: null };
     }
 
+    // Strict caller identity verification: never trust triggerMeta.role from a different host/session!
+    // Prevents Builder from impersonating Verifier (e.g. spoofing a self-approval callback).
+    const expectedRole = topic.status === 'SCOPING' ? 'pm' : topic.next_turn_role;
+    const expectedBinding = resolveBindingForRole(topic.workspace_key, expectedRole);
+    const claimedBinding = role ? resolveBindingForRole(topic.workspace_key, role) : null;
+
     // MCP-first fallback: if the agent already committed this round via MCP directly into SQLite,
     // advance auto-relay once without requiring the full text block to survive truncation.
     const expectedRoundNum = Number.parseInt(triggerMeta.expectedRound, 10);
@@ -767,6 +809,9 @@ export function createPocketAgentsPluginServer({
       topic.next_turn_role !== role &&
       ['builder', 'verifier'].includes(topic.next_turn_role)
     ) {
+      if (claimedBinding && !sessionMatchesBinding(claimedBinding, hostId, agentId)) {
+        return { ok: true, panel: null, ignored: 'CALLER_ROLE_MISMATCH' };
+      }
       const turnDispatchKey = `${topic.id}:r${topic.current_round}:${topic.next_turn_role}`;
       if (!dispatchedTurns.has(turnDispatchKey) && topic.auto_relay) {
         dispatchedTurns.add(turnDispatchKey);
@@ -787,10 +832,12 @@ export function createPocketAgentsPluginServer({
       return { ok: true, panel: null };
     }
 
-    // Enforce strict turn ownership: ignore stale/duplicate callbacks from a role whose turn already passed
-    const expectedRole = topic.status === 'SCOPING' ? 'pm' : topic.next_turn_role;
+    // Enforce strict turn ownership AND bound session identity
     if (role !== expectedRole) {
       return { ok: true, panel: null };
+    }
+    if (expectedBinding && !sessionMatchesBinding(expectedBinding, hostId, agentId)) {
+      return { ok: true, panel: null, ignored: 'CALLER_ROLE_MISMATCH' };
     }
 
     const dedupeKey = `${topic.id}:${topic.status}:${role}:${triggerMeta.expectedRound ?? 'na'}:${shortHash(lastOutput)}`;
@@ -814,7 +861,7 @@ export function createPocketAgentsPluginServer({
 
     // ---------- Phase 0: PM Scoping ----------
     if (topic.status === 'SCOPING') {
-      const parsed = extractBoardBlock(lastOutput, 'contract');
+      const parsed = extractBoardBlockFromBody(body, 'contract');
       if (!parsed.ok) {
         store.setAutoRelay({
           topic_id: topic.id,
@@ -886,7 +933,7 @@ export function createPocketAgentsPluginServer({
 
     // ---------- Phase 1+: Builder Turn ----------
     if (role === 'builder') {
-      const parsed = extractBoardBlock(lastOutput, 'handoff');
+      const parsed = extractBoardBlockFromBody(body, 'handoff');
       if (!parsed.ok) {
         store.setAutoRelay({
           topic_id: topic.id,
@@ -1013,7 +1060,7 @@ export function createPocketAgentsPluginServer({
 
     // ---------- Phase 1+: Verifier Turn ----------
     if (role === 'verifier') {
-      const parsed = extractBoardBlock(lastOutput, 'review');
+      const parsed = extractBoardBlockFromBody(body, 'review');
       if (!parsed.ok) {
         store.setAutoRelay({
           topic_id: topic.id,
@@ -2002,6 +2049,7 @@ export function createPocketAgentsPluginServer({
             'Content-Length': end - start + 1,
             'Cache-Control': 'private, max-age=60',
             'X-Content-Type-Options': 'nosniff',
+            'Referrer-Policy': 'no-referrer',
           });
           streamFile({ start, end });
           return;
@@ -2015,6 +2063,7 @@ export function createPocketAgentsPluginServer({
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'private, max-age=60',
       'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
     });
     streamFile();
   }
@@ -2214,6 +2263,9 @@ export function createPocketAgentsPluginServer({
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-cache',
+          'Content-Security-Policy':
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+          'Referrer-Policy': 'no-referrer',
           'X-Content-Type-Options': 'nosniff',
           'X-Frame-Options': 'DENY',
         });
@@ -2323,7 +2375,6 @@ export function createPocketAgentsPluginServer({
         pathname === '/api/panel/stream' ||
         pathname === '/panel/stream'
       ) {
-        syncPluginIdFromBody(body);
         if (body.event === 'task_completed') {
           const out = await handleTaskCompleted(body);
           return sendJson(res, 200, out);
@@ -2332,7 +2383,6 @@ export function createPocketAgentsPluginServer({
       }
 
       if (pathname === '/api/action' || pathname === '/action') {
-        syncPluginIdFromBody(body);
         const out = await handleAction(body);
         return sendJson(res, out.ok ? 200 : 400, out);
       }

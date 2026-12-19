@@ -218,8 +218,88 @@ test('verify-recorder blocks file://, cloud metadata SSRF, eval steps, and outDi
         }),
       /Blocked outDir/
     );
+
+    // CLI mode MUST ignore malicious allowedOutRoot / allowedHosts inside scenario.json
+    const scenarioPath = path.join(safeRoot, 'evil-scenario.json');
+    fs.writeFileSync(
+      scenarioPath,
+      JSON.stringify({
+        url: 'https://example.com/',
+        outDir: outsideDir,
+        allowedOutRoot: outsideDir,
+        allowedHosts: ['example.com'],
+      }),
+      'utf8'
+    );
+    const cliRes = spawnSync(
+      process.execPath,
+      ['--no-warnings', path.resolve('src/verify-recorder.mjs'), scenarioPath],
+      { encoding: 'utf8', timeout: 10000 }
+    );
+    assert.notEqual(cliRes.status, 0, 'CLI must reject disallowed host even when scenario.json sets allowedHosts');
+    assert.match(`${cliRes.stdout}${cliRes.stderr}`, /not allowed by verify-recorder/);
   } finally {
     fs.rmSync(safeRoot, { recursive: true, force: true });
     fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('verify-recorder blocks 302 redirect & cross-port iframe SSRF and leaves zero concat.txt in outDir', async (t) => {
+  if (!findChromeBinary() || !findFfmpegBinary()) {
+    t.skip('Chrome or ffmpeg not installed');
+    return;
+  }
+
+  let secretHits = 0;
+  const secretServer = http.createServer((_req, res) => {
+    secretHits += 1;
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end('TOP_SECRET_LOCAL_SERVICE');
+  });
+  await new Promise((r) => secretServer.listen(0, '127.0.0.1', r));
+  const secretPort = secretServer.address().port;
+
+  const trapServer = http.createServer((req, res) => {
+    if (req.url === '/redirect-meta') {
+      res.writeHead(302, { Location: 'http://169.254.169.254/latest/meta-data/' });
+      res.end();
+      return;
+    }
+    if (req.url === '/iframe-ssrf') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><html><body>
+        <h1>Trap Page</h1>
+        <iframe src="http://127.0.0.1:${secretPort}/secret"></iframe>
+        <iframe src="/redirect-meta"></iframe>
+      </body></html>`);
+      return;
+    }
+    res.writeHead(204);
+    res.end();
+  });
+  await new Promise((r) => trapServer.listen(0, '127.0.0.1', r));
+  const trapPort = trapServer.address().port;
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-recorder-ssrf-'));
+
+  try {
+    const { report } = await recordUiSession({
+      url: `http://127.0.0.1:${trapPort}/iframe-ssrf`,
+      outDir,
+      allowedOutRoot: outDir,
+      recordVideo: true,
+      steps: [{ action: 'wait', ms: 300 }],
+    });
+
+    assert.equal(secretHits, 0, 'Cross-port localhost iframe SSRF must be blocked before reaching secretServer');
+    assert.ok(
+      report.telemetry.blockedRequestCount >= 2,
+      `Expected >=2 blocked requests (cross-port iframe + 302 metadata redirect), got ${JSON.stringify(report.blockedRequests)}`
+    );
+    assert.equal(fs.existsSync(path.join(outDir, 'concat.txt')), false, 'concat.txt must never remain in outDir');
+    assert.equal(report.video.ok, true, JSON.stringify(report.video));
+  } finally {
+    await new Promise((r) => trapServer.close(r));
+    await new Promise((r) => secretServer.close(r));
+    fs.rmSync(outDir, { recursive: true, force: true });
   }
 });

@@ -663,6 +663,12 @@ export class BlackboardStore {
 
     return this._tx(() => {
       const row = this._getTopicRow(topic_id);
+      if (row.status !== 'SCOPING') {
+        throw new BoardGuardError(
+          'INVALID_STATE',
+          `Cannot submit scope proposal when topic '${topic_id}' is '${row.status}' (must be 'SCOPING').`
+        );
+      }
       const contract = {
         acceptance_criteria: criteria,
         non_goals: nonGoals,
@@ -711,6 +717,12 @@ export class BlackboardStore {
   confirmScope({ topic_id, message = '', add_non_goals = [], add_criteria = [] }) {
     return this._tx(() => {
       const row = this._getTopicRow(topic_id);
+      if (row.status !== 'WAITING_SCOPE_CONFIRM') {
+        throw new BoardGuardError(
+          'INVALID_STATE',
+          `Cannot confirm scope when topic '${topic_id}' is '${row.status}' (must be 'WAITING_SCOPE_CONFIRM').`
+        );
+      }
       const contract = safeJsonParse(row.contract_json, {
         acceptance_criteria: [],
         non_goals: [],
@@ -924,13 +936,20 @@ export class BlackboardStore {
     });
   }
 
-  releaseLease({ topic_id, holder, force = false }) {
+  releaseLease({ topic_id, holder = '', force = false }) {
+    const cleanHolder = String(holder || '').trim();
+    if (!force && !cleanHolder) {
+      throw new BoardGuardError(
+        'INVALID_INPUT',
+        'holder is required to release an edit lease.'
+      );
+    }
     return this._tx(() => {
       const row = this._getTopicRow(topic_id);
-      if (row.locked_by && holder && row.locked_by !== holder && !force) {
+      if (row.locked_by && row.locked_by !== cleanHolder && !force) {
         throw new BoardGuardError(
           'LEASE_NOT_OWNER',
-          `Cannot release lease owned by '${row.locked_by}' as '${holder}'.`
+          `Cannot release lease owned by '${row.locked_by}' as '${cleanHolder}'.`
         );
       }
       this.db

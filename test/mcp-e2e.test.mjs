@@ -111,6 +111,36 @@ test('MCP stdio server lists tools and enforces round limit + P2 rule over JSON-
       },
     });
     assert.equal(createRes.isError, undefined);
+    const createPayload = JSON.parse(createRes.content[0].text);
+    assert.equal(createPayload.tool, 'create_topic');
+    assert.equal(createPayload.status, 'ACTIVE');
+    assert.equal(createPayload.task_id, 'demo-e2e');
+    assert.equal(createPayload.next_action, 'next_turn:builder');
+
+    // Verify MCP acquire_lease / release_lease CANNOT force-break another agent's lease
+    const leaseOk = await client.callTool({
+      name: 'acquire_lease',
+      arguments: { topic_id: 'demo-e2e', holder: 'builder-1', paths: ['src/App.tsx'] },
+    });
+    assert.equal(leaseOk.isError, undefined);
+    const leaseBreakAttempt = await client.callTool({
+      name: 'acquire_lease',
+      arguments: { topic_id: 'demo-e2e', holder: 'intruder', force: true },
+    });
+    assert.equal(leaseBreakAttempt.isError, true);
+    assert.match(leaseBreakAttempt.content[0].text, /LEASE_CONFLICT/);
+    const releaseBreakAttempt = await client.callTool({
+      name: 'release_lease',
+      arguments: { topic_id: 'demo-e2e', holder: 'intruder', force: true },
+    });
+    assert.equal(releaseBreakAttempt.isError, true);
+    assert.match(releaseBreakAttempt.content[0].text, /LEASE_NOT_OWNER/);
+    const releaseMissingHolder = await client.callTool({
+      name: 'release_lease',
+      arguments: { topic_id: 'demo-e2e' },
+    });
+    assert.equal(releaseMissingHolder.isError, true);
+    assert.match(releaseMissingHolder.content[0].text, /INVALID_INPUT/);
 
     // 2. Round 1: Builder handoff
     const h1 = await client.callTool({

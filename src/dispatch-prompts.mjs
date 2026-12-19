@@ -42,22 +42,9 @@ ${revisionNote ? `\n## 老板补充调整意见\n${revisionNote}\n` : ''}
 2. 定义 **2~4 条可客观验证的验收标准（acceptance_criteria）**（必须具体到页面、交互、截图或构建指标，禁止空泛口号）。
 3. 定义 **至少 2 条明确不做清单（non_goals）**，锁死边界防止后续开发和验收越界加戏。
 
-## 必须在回复最开头原样输出以下结构化区块（系统据此自动推进，放开头避免长回复被截断；补充说明写在区块后面）
+## 必须在回复最开头用【紧凑单行 JSON】原样输出以下区块（放第 1 行并保持精简 < 500 字防止截断；详细说明写在区块后面）
 <<<AGENT_BOARD_CONTRACT
-{
-  "title": "简短清晰的任务标题（20字内）",
-  "summary": "1-2句总结你选定的最高价值改造切口与原因",
-  "acceptance_criteria": [
-    "可客观验证的验收标准 1（含视口/交互/构建要求）",
-    "可客观验证的验收标准 2"
-  ],
-  "non_goals": [
-    "明确不做事项 1",
-    "明确不做事项 2"
-  ],
-  "aesthetic_anchor": "视觉/体验风格参考（若不涉 UI 可留空）",
-  "git_branch": "${safeBranchName(topic.git_branch, topic.id)}"
-}
+{"title":"20字内标题","summary":"1句话总结切口","acceptance_criteria":["可验证标准1","可验证标准2"],"non_goals":["不做项1","不做项2"],"aesthetic_anchor":"风格参考(可空)","git_branch":"${safeBranchName(topic.git_branch, topic.id)}"}
 >>>`;
 }
 
@@ -108,17 +95,9 @@ ${humanNote ? `\n## 老板最新插话指令（最高优先级）\n${humanNote}\
 3. **理性处理评审意见**：对 Verifier 的 P0/P1 先核对源码与复现证据再修；如确认对方要求明显违背 \`non_goals\` 或缺乏事实依据，不要盲改，在 \`notes\` 说明理由供人工裁决。
 4. 不要提交 \`.env\`、密钥或本地数据库文件。
 
-## 必须在回复最开头原样输出以下结构化区块（系统据此自动唤醒 Verifier 机器，放开头防止长回复截断；详细日志可附在区块后面）
+## 必须在回复最开头用【紧凑单行 JSON】原样输出以下区块（放第 1 行并保持精简 < 500 字防止截断；详细日志写在区块后面）
 <<<AGENT_BOARD_HANDOFF
-{
-  "summary": "1-2句总结本轮真实改动与修复点",
-  "changed_files": ["path/to/file1", "path/to/file2"],
-  "git_branch": "${branch}",
-  "commit_sha": "实际 git rev-parse --short HEAD 的提交号",
-  "build_status": "构建与测试命令结果（如 build passed）",
-  "verification_hint": "告诉 Verifier 如何拉取、启动服务、访问 URL 及具体点击验证路径",
-  "artifacts": []
-}
+{"summary":"1句话改动摘要","changed_files":["file1"],"git_branch":"${branch}","commit_sha":"git_short_sha","build_status":"build passed","verification_hint":"启动与点击路径","artifacts":[]}
 >>>`;
 }
 
@@ -162,22 +141,8 @@ ${topic.contract?.aesthetic_anchor ? `\n## 审美与体验锚点\n${topic.contra
 ${formatList(lockedPasses, '（暂无锁定项）')}
 ${humanNote ? `\n## 老板最新插话指令（最高优先级）\n${humanNote}\n` : ''}
 
-## 必须在回复最开头原样输出以下结构化区块（系统据此自动推进或通知老板，放开头防止长回复截断；详细说明可附在区块后面）
+## 必须在回复最开头用【紧凑单行 JSON】原样输出以下区块（放第 1 行并保持精简 < 500 字防止截断；详细说明写在区块后面）
 <<<AGENT_BOARD_REVIEW
-{
-  "verdict": "approve 或 request_changes",
-  "summary": "1-2句总结真实体验结论",
-  "issues": [
-    {
-      "severity": "P0 或 P1 或 P2",
-      "title": "简洁明确的问题标题",
-      "evidence": "客观证据：截图路径 / Console报错 / 复现步骤（P0/P1必填）",
-      "contract_ref": "违反哪一条验收标准",
-      "location": "页面/组件/视口位置"
-    }
-  ],
-  "screenshots": ["/path/to/recording.mp4", "/path/to/01-initial.png"],
-  "passed_items": ["本轮已确认达标、应锁定防回归的具体项"]
-}
+{"verdict":"approve或request_changes","summary":"1句话结论","issues":[{"severity":"P0/P1/P2","title":"问题","evidence":"客观证据","contract_ref":"AC-1","location":"位置"}],"screenshots":["/path/recording.mp4"],"passed_items":["已达标项"]}
 >>>`;
 }

@@ -4,7 +4,7 @@
   "name": "多机协作黑板",
   "shortLabel": "📋 协作黑板",
   "icon": "📋",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "description": "面向多台电脑的零依赖多 Agent 协作黑板：硬轮次上限、有证据才打回、无人值守 Chrome 录屏与截图审校，以及可视化的跨机接力启动台。",
   "author": "oscarka",
   "repository": "https://github.com/oscarka/agent-communicate",

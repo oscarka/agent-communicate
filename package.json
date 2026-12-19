@@ -1,6 +1,6 @@
 {
   "name": "agent-communicate",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "description": "Zero-dependency multi-agent collaboration blackboard, unattended Headless Chrome video recorder, and PocketAgents unified plugin package.",
   "type": "module",
   "bin": {

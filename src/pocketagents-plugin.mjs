@@ -18,7 +18,7 @@ import {
 } from './dispatch-prompts.mjs';
 import { renderDashboardHtml } from './dashboard-ui.mjs';
 
-const PLUGIN_VERSION = '0.3.0';
+const PLUGIN_VERSION = '0.3.2';
 const MAX_BODY_BYTES = 1_048_576; // 1 MB
 
 function normalizeWorkspaceKey({ project = '', cwd = '' } = {}) {
@@ -253,18 +253,19 @@ export function createPocketAgentsPluginServer({
   }
 
   function checkHostAndOrigin(req) {
-    const hostHeader = req.headers.host;
-    if (hostHeader) {
-      const hostname = parseHostnameFromHostHeader(hostHeader);
-      if (!hostname || !allowedHostSet.has(hostname)) {
-        return { ok: false, error: 'Forbidden: invalid Host header' };
-      }
+    const hostHeader = String(req.headers.host || '').trim();
+    if (!hostHeader) {
+      return { ok: false, error: 'Forbidden: missing Host header' };
+    }
+    const hostname = parseHostnameFromHostHeader(hostHeader);
+    if (!hostname || !allowedHostSet.has(hostname)) {
+      return { ok: false, error: 'Forbidden: invalid Host header' };
     }
     const fetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
-    if (fetchSite === 'cross-site') {
+    const originHeader = String(req.headers.origin || '').trim();
+    if (fetchSite === 'cross-site' || (fetchSite === 'same-site' && !originHeader)) {
       return { ok: false, error: 'Forbidden: cross-site request blocked' };
     }
-    const originHeader = String(req.headers.origin || '').trim();
     if (originHeader) {
       let originUrl;
       try {
@@ -276,14 +277,15 @@ export function createPocketAgentsPluginServer({
       if (!allowedHostSet.has(originHost)) {
         return { ok: false, error: 'Forbidden: cross-origin request blocked' };
       }
-      if (hostHeader && originUrl.host.toLowerCase() !== String(hostHeader).trim().toLowerCase()) {
+      if (originUrl.host.toLowerCase() !== hostHeader.toLowerCase()) {
         return { ok: false, error: 'Forbidden: origin port/host mismatch' };
       }
-      if (req.method === 'POST') {
-        const ct = String(req.headers['content-type'] || '').toLowerCase();
-        if (!ct.startsWith('application/json')) {
-          return { ok: false, error: 'Forbidden: JSON Content-Type required for browser POST requests' };
-        }
+    }
+    if (req.method === 'POST') {
+      const ct = String(req.headers['content-type'] || '').toLowerCase();
+      const contentLen = String(req.headers['content-length'] || '').trim();
+      if (contentLen !== '0' && !ct.startsWith('application/json')) {
+        return { ok: false, error: 'Forbidden: JSON Content-Type required for POST requests' };
       }
     }
     return { ok: true };
@@ -789,19 +791,59 @@ export function createPocketAgentsPluginServer({
       role = candidate.status === 'SCOPING' ? 'pm' : bound.role;
     }
 
+    // Strict caller identity verification (fail-closed): NEVER trust unbound/unverified callbacks!
+    const expectedRoundNum = Number.parseInt(triggerMeta.expectedRound, 10);
+    const validClaimedRole = ['pm', 'builder', 'verifier'].includes(role);
+    const claimedBinding = validClaimedRole ? resolveBindingForRole(topic.workspace_key, role) : null;
+
+    // MCP-first completion / breaker notification: if the bound agent already moved the topic to
+    // APPROVED / PAUSED_MAX_ROUNDS / ESCALATED_TO_HUMAN via MCP directly, still emit phone push notify once.
+    if (
+      Number.isFinite(expectedRoundNum) &&
+      topic.current_round >= expectedRoundNum &&
+      ['APPROVED', 'PAUSED_MAX_ROUNDS', 'ESCALATED_TO_HUMAN'].includes(topic.status)
+    ) {
+      if (!validClaimedRole || !claimedBinding || !sessionMatchesBinding(claimedBinding, hostId, agentId)) {
+        return { ok: true, panel: null, ignored: 'CALLER_ROLE_MISMATCH' };
+      }
+      const notifyKey = `notify:${topic.id}:r${topic.current_round}:${topic.status}`;
+      if (dispatchedTurns.has(notifyKey)) {
+        return { ok: true, panel: null };
+      }
+      dispatchedTurns.add(notifyKey);
+      const boardDone = store.readBoard({ topic_id: topic.id, limit: 15 });
+      const bindingsDone = store.getRoleBindings(topic.workspace_key);
+      const notifyTitle =
+        topic.status === 'APPROVED'
+          ? `✅ 验收通过 (${topic.current_round}/${topic.max_rounds}轮) · ${topic.title}`
+          : topic.status === 'PAUSED_MAX_ROUNDS'
+            ? `⏹ 已满 ${topic.max_rounds} 轮 · ${topic.title}`
+            : `🛑 触发熔断待拍板 · ${topic.title}`;
+      return buildTopicPanel({
+        topic: boardDone.topic,
+        bindings: bindingsDone,
+        decisions: boardDone.decisions,
+        headline:
+          topic.status === 'APPROVED'
+            ? `🎉 已通过黑板 MCP 完成第 ${topic.current_round}/${topic.max_rounds} 轮并验收通过！`
+            : topic.human_paused_reason || `任务进入 ${topic.status}，请查看黑板拍板。`,
+        notify: {
+          title: notifyTitle,
+          body: topic.human_paused_reason || `当前进度 ${topic.current_round}/${topic.max_rounds} 轮，点开查看详情。`,
+        },
+        currentCtx: body,
+      });
+    }
+
     if (!['SCOPING', 'ACTIVE'].includes(topic.status)) {
       return { ok: true, panel: null };
     }
 
-    // Strict caller identity verification: never trust triggerMeta.role from a different host/session!
-    // Prevents Builder from impersonating Verifier (e.g. spoofing a self-approval callback).
     const expectedRole = topic.status === 'SCOPING' ? 'pm' : topic.next_turn_role;
     const expectedBinding = resolveBindingForRole(topic.workspace_key, expectedRole);
-    const claimedBinding = role ? resolveBindingForRole(topic.workspace_key, role) : null;
 
-    // MCP-first fallback: if the agent already committed this round via MCP directly into SQLite,
+    // MCP-first active auto-relay: if the bound agent already committed this round via MCP directly into SQLite,
     // advance auto-relay once without requiring the full text block to survive truncation.
-    const expectedRoundNum = Number.parseInt(triggerMeta.expectedRound, 10);
     if (
       Number.isFinite(expectedRoundNum) &&
       topic.status === 'ACTIVE' &&
@@ -809,7 +851,7 @@ export function createPocketAgentsPluginServer({
       topic.next_turn_role !== role &&
       ['builder', 'verifier'].includes(topic.next_turn_role)
     ) {
-      if (claimedBinding && !sessionMatchesBinding(claimedBinding, hostId, agentId)) {
+      if (!validClaimedRole || !claimedBinding || !sessionMatchesBinding(claimedBinding, hostId, agentId)) {
         return { ok: true, panel: null, ignored: 'CALLER_ROLE_MISMATCH' };
       }
       const turnDispatchKey = `${topic.id}:r${topic.current_round}:${topic.next_turn_role}`;
@@ -832,11 +874,11 @@ export function createPocketAgentsPluginServer({
       return { ok: true, panel: null };
     }
 
-    // Enforce strict turn ownership AND bound session identity
-    if (role !== expectedRole) {
+    // Enforce strict turn ownership AND bound session identity (fail-closed when unbound!)
+    if (!validClaimedRole || role !== expectedRole) {
       return { ok: true, panel: null };
     }
-    if (expectedBinding && !sessionMatchesBinding(expectedBinding, hostId, agentId)) {
+    if (!expectedBinding || !sessionMatchesBinding(expectedBinding, hostId, agentId)) {
       return { ok: true, panel: null, ignored: 'CALLER_ROLE_MISMATCH' };
     }
 
@@ -1363,11 +1405,28 @@ export function createPocketAgentsPluginServer({
       const message = String(inputText || payload.prompt || '').trim();
       const nonGoal = String(fields.non_goal || '').trim();
       const extraRounds = Number.parseInt(fields.extra_rounds || '0', 10) || 0;
-      const active = store.getLatestActiveTopic(workspaceKey) || store.getLatestActiveTopic('');
-      if (!active) {
-        return { ok: false, error: '当前没有活跃的协作任务可插话' };
+      const explicitTopicId = String(payload.topicId || '').trim();
+      let active = null;
+      if (explicitTopicId) {
+        try {
+          const cand = store.readBoard({ topic_id: explicitTopicId, limit: 1 }).topic;
+          if (cand && !['CLOSED', 'APPROVED'].includes(cand.status)) active = cand;
+        } catch {
+          active = null;
+        }
+      } else {
+        // Strictly stay inside the current workspace and NEVER revive APPROVED/CLOSED topics
+        active = store.getLatestOpenTopic(workspaceKey);
       }
-      const action = active.status === 'WAITING_SCOPE_CONFIRM' ? 'revise_scope' : extraRounds > 0 ? 'extend' : 'redirect';
+      if (!active) {
+        return { ok: false, error: `当前工作区（${workspaceKey}）没有进行中的协作任务可插话` };
+      }
+      const action =
+        active.status === 'SCOPING' || active.status === 'WAITING_SCOPE_CONFIRM'
+          ? 'revise_scope'
+          : extraRounds > 0
+            ? 'extend'
+            : 'redirect';
       const out = await handleUiIntervene({
         topicId: active.id,
         action,
@@ -2175,6 +2234,18 @@ export function createPocketAgentsPluginServer({
       };
     }
     if (action === 'revise_scope') {
+      let current;
+      try {
+        current = store.readBoard({ topic_id: topicId, limit: 1 }).topic;
+      } catch {
+        return { ok: false, error: `Topic '${topicId}' not found` };
+      }
+      if (!['SCOPING', 'WAITING_SCOPE_CONFIRM'].includes(current.status)) {
+        return {
+          ok: false,
+          error: `Cannot revise_scope when topic '${topicId}' is '${current.status}' (only allowed during SCOPING / WAITING_SCOPE_CONFIRM).`,
+        };
+      }
       store.humanIntervene({
         topic_id: topicId,
         action: 'redirect',

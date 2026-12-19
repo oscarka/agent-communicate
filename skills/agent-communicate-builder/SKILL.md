@@ -16,4 +16,4 @@ When assigned a Builder turn via the `agent-communicate` blackboard or PocketAge
    - Focus strictly on evidence-backed `P0` and `P1` blocking issues; ignore non-blocking `P2` nits unless trivial.
    - Verify any reported issue against the real source code before blindly refactoring.
 4. **Submit structured handoff**:
-   - Commit and push to the feature branch, then either call MCP `submit_handoff` or output the exact `<<<AGENT_BOARD_HANDOFF ... >>>` JSON block cleanly within 3,000 characters.
+   - Commit and push to the feature branch, then either call MCP `submit_handoff` directly or output a compact single-line `<<<AGENT_BOARD_HANDOFF {...} >>>` JSON block at the very top of your reply (< 500 chars) so it survives short-summary relay intact.

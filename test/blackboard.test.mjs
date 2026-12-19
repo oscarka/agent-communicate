@@ -296,6 +296,22 @@ test('enforces turn-role ownership, validates git branches, and locks DB file pe
       (err) => err instanceof BoardGuardError && err.code === 'LEASE_NOT_OWNER'
     );
     store.releaseLease({ topic_id: topic.id, holder: 'builder-1' });
+
+    // postRuling CANNOT bypass Phase-0 SCOPING, and escalateToHuman CANNOT revive APPROVED/CLOSED topics
+    const scoping = store.createScopingTopic({
+      topic_id: 'scoping-guard',
+      title: 'Scoping guard',
+      goal: 'Stay in scoping until confirmed',
+    }).topic;
+    assert.throws(
+      () => store.postRuling({ topic_id: scoping.id, summary: 'Try to skip scoping', next_turn_role: 'builder' }),
+      (err) => err instanceof BoardGuardError && err.code === 'SCOPING_IN_PROGRESS'
+    );
+    store.humanIntervene({ topic_id: topic.id, action: 'approve', message: 'Done' });
+    assert.throws(
+      () => store.escalateToHuman({ topic_id: topic.id, reason: 'Try to revive approved topic' }),
+      (err) => err instanceof BoardGuardError && err.code === 'TOPIC_TERMINAL'
+    );
   } finally {
     cleanup();
   }

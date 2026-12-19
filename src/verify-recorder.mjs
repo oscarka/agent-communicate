@@ -486,10 +486,11 @@ export async function recordUiSession({
     const h = validated.hostname.replace(/^\[|\]$/g, '').toLowerCase();
     if (LOOPBACK_HOSTS.has(h) || LOOPBACK_HOSTS.has(validated.hostname.toLowerCase())) {
       const effPort = validated.port || (validated.protocol === 'https:' ? '443' : '80');
-      if (allowedLoopbackPorts.size > 0 && !allowedLoopbackPorts.has(effPort)) {
+      // Fail-closed: remote pages have empty allowedLoopbackPorts and are blocked from ALL loopback ports!
+      if (!allowedLoopbackPorts.has(effPort)) {
         return {
           ok: false,
-          reason: `Blocked cross-port loopback request to ${h}:${effPort} (pinned ports: ${[...allowedLoopbackPorts].join(',')})`,
+          reason: `Blocked cross-port loopback request to ${h}:${effPort} (pinned ports: ${[...allowedLoopbackPorts].join(',') || 'none'})`,
         };
       }
     }
@@ -504,6 +505,27 @@ export async function recordUiSession({
     const { sessionId } = await client.send('Target.attachToTarget', {
       targetId,
       flatten: true,
+    });
+
+    // Snapshot pre-existing targets so only newly spawned popups / window.open tabs are blocked
+    const { targetInfos: initialTargets = [] } = await client.send('Target.getTargets');
+    const knownTargetIds = new Set(initialTargets.map((t) => t.targetId));
+    knownTargetIds.add(targetId);
+
+    // Block popup windows / window.open / target="_blank" tabs from bypassing Fetch interception
+    await client.send('Target.setDiscoverTargets', { discover: true });
+    client.on('Target.targetCreated', (params) => {
+      const info = params?.targetInfo;
+      if (!info || knownTargetIds.has(info.targetId)) return;
+      if (info.type === 'page') {
+        blockedRequests.push({
+          ts: Date.now(),
+          url: String(info.url || 'popup'),
+          resourceType: 'PopupTarget',
+          reason: 'Blocked popup / new tab target from escaping Fetch interception',
+        });
+        void client.send('Target.closeTarget', { targetId: info.targetId }).catch(() => {});
+      }
     });
 
     const send = (method, params = {}) => client.send(method, params, sessionId);

@@ -18,4 +18,4 @@ When assigned a Verifier turn via the `agent-communicate` blackboard or PocketAg
 4. **Evidence-gated P0/P1/P2 review**:
    - Every `P0` or `P1` issue MUST cite verifiable evidence (video timestamp, screenshot path, console/HTTP error, or exact repro steps).
    - Never block approval on `P2` nits or items in `non_goals`. Lock verified areas in `passed_items`.
-   - Submit via MCP `submit_review` or output `<<<AGENT_BOARD_REVIEW ... >>>` cleanly within 3,000 characters.
+   - Submit via MCP `submit_review` directly or output a compact single-line `<<<AGENT_BOARD_REVIEW {...} >>>` JSON block at the very top of your reply (< 500 chars) so it survives short-summary relay intact.

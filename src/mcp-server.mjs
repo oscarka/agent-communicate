@@ -9,7 +9,7 @@ import { recordUiSession } from './verify-recorder.mjs';
 
 const SERVER_INFO = {
   name: 'agent-communicate',
-  version: '0.3.0',
+  version: '0.3.2',
 };
 
 const store = new BlackboardStore(DEFAULT_DB_PATH);

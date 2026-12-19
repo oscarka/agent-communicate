@@ -2,7 +2,7 @@
  * Built-in Web Launch Modal + Visual Blackboard Dashboard for agent-communicate.
  * Served directly at GET / on the PocketAgents plugin server (zero external assets).
  */
-export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.3.0' } = {}) {
+export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.3.2' } = {}) {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>

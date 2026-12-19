@@ -1,7 +1,7 @@
 {
   "name": "agent-communicate",
   "displayName": "Agent Communicate · 多机协作黑板",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "description": "Zero-dependency multi-agent collaboration blackboard with hard round caps, evidence-gated reviews, and unattended Headless Chrome video recording.",
   "logo": "assets/logo.svg",
   "author": "oscarka",

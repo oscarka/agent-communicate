@@ -317,6 +317,13 @@ export class BlackboardStore {
         { status: row.status, consecutive_rejects: row.consecutive_rejects }
       );
     }
+    if (row.status === 'SCOPING') {
+      throw new BoardGuardError(
+        'SCOPING_IN_PROGRESS',
+        `Topic '${row.id}' is still in Phase-0 SCOPING. Submit and confirm scope before agent execution turns.`,
+        { status: row.status }
+      );
+    }
     if (row.status === 'WAITING_SCOPE_CONFIRM') {
       throw new BoardGuardError(
         'WAITING_SCOPE_CONFIRM',
@@ -555,6 +562,48 @@ export class BlackboardStore {
           .prepare(
             `SELECT * FROM topics
              WHERE status NOT IN ('CLOSED')
+             ORDER BY
+               CASE status
+                 WHEN 'ACTIVE' THEN 0
+                 WHEN 'SCOPING' THEN 1
+                 WHEN 'WAITING_SCOPE_CONFIRM' THEN 2
+                 WHEN 'ESCALATED_TO_HUMAN' THEN 3
+                 WHEN 'PAUSED_MAX_ROUNDS' THEN 4
+                 ELSE 5
+               END ASC,
+               updated_at DESC,
+               rowid DESC
+             LIMIT 1`
+          )
+          .get();
+    return row ? this._formatTopic(row) : null;
+  }
+
+  getLatestOpenTopic(workspaceKey = '') {
+    const ws = String(workspaceKey || '').trim().toLowerCase();
+    const row = ws
+      ? this.db
+          .prepare(
+            `SELECT * FROM topics
+             WHERE workspace_key = ? AND status NOT IN ('CLOSED', 'APPROVED')
+             ORDER BY
+               CASE status
+                 WHEN 'ACTIVE' THEN 0
+                 WHEN 'SCOPING' THEN 1
+                 WHEN 'WAITING_SCOPE_CONFIRM' THEN 2
+                 WHEN 'ESCALATED_TO_HUMAN' THEN 3
+                 WHEN 'PAUSED_MAX_ROUNDS' THEN 4
+                 ELSE 5
+               END ASC,
+               updated_at DESC,
+               rowid DESC
+             LIMIT 1`
+          )
+          .get(ws)
+      : this.db
+          .prepare(
+            `SELECT * FROM topics
+             WHERE status NOT IN ('CLOSED', 'APPROVED')
              ORDER BY
                CASE status
                  WHEN 'ACTIVE' THEN 0
@@ -1351,6 +1400,12 @@ export class BlackboardStore {
     }
     return this._tx(() => {
       const row = this._getTopicRow(topic_id);
+      if (row.status === 'APPROVED' || row.status === 'CLOSED') {
+        throw new BoardGuardError(
+          'TOPIC_TERMINAL',
+          `Topic '${row.id}' is already '${row.status}' and cannot be escalated.`
+        );
+      }
       const msgId = this._insertMessage({
         topic_id,
         round: row.current_round,

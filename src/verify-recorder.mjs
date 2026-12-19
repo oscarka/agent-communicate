@@ -471,6 +471,8 @@ export async function recordUiSession({
     }
   }
 
+  let chromeDebugPort = '';
+
   function isSubrequestAllowed(reqUrl, resourceType = '') {
     if (!reqUrl) return { ok: false, reason: 'Empty URL' };
     if (reqUrl === 'about:blank') return { ok: true };
@@ -486,6 +488,9 @@ export async function recordUiSession({
     const h = validated.hostname.replace(/^\[|\]$/g, '').toLowerCase();
     if (LOOPBACK_HOSTS.has(h) || LOOPBACK_HOSTS.has(validated.hostname.toLowerCase())) {
       const effPort = validated.port || (validated.protocol === 'https:' ? '443' : '80');
+      if (chromeDebugPort && effPort === chromeDebugPort) {
+        return { ok: false, reason: `Blocked request to Chrome DevTools port ${effPort}` };
+      }
       // Fail-closed: remote pages have empty allowedLoopbackPorts and are blocked from ALL loopback ports!
       if (!allowedLoopbackPorts.has(effPort)) {
         return {
@@ -499,6 +504,11 @@ export async function recordUiSession({
 
   try {
     chrome = await launchHeadlessChrome(chromeBin, width, height);
+    try {
+      chromeDebugPort = new URL(chrome.wsUrl).port || '';
+    } catch {
+      chromeDebugPort = '';
+    }
     client = new CdpClient(chrome.wsUrl);
     await client.connect();
     const { targetId } = await client.send('Target.createTarget', { url: 'about:blank' });
@@ -506,39 +516,14 @@ export async function recordUiSession({
       targetId,
       flatten: true,
     });
-
-    // Snapshot pre-existing targets so only newly spawned popups / window.open tabs are blocked
-    const { targetInfos: initialTargets = [] } = await client.send('Target.getTargets');
-    const knownTargetIds = new Set(initialTargets.map((t) => t.targetId));
-    knownTargetIds.add(targetId);
-
-    // Block popup windows / window.open / target="_blank" tabs from bypassing Fetch interception
-    await client.send('Target.setDiscoverTargets', { discover: true });
-    client.on('Target.targetCreated', (params) => {
-      const info = params?.targetInfo;
-      if (!info || knownTargetIds.has(info.targetId)) return;
-      if (info.type === 'page') {
-        blockedRequests.push({
-          ts: Date.now(),
-          url: String(info.url || 'popup'),
-          resourceType: 'PopupTarget',
-          reason: 'Blocked popup / new tab target from escaping Fetch interception',
-        });
-        void client.send('Target.closeTarget', { targetId: info.targetId }).catch(() => {});
-      }
-    });
+    const attachedSessions = new Set([sessionId]);
 
     const send = (method, params = {}) => client.send(method, params, sessionId);
 
-    await send('Page.enable');
-    await send('Runtime.enable');
-    await send('Log.enable');
-    await send('Network.enable');
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
-
-    // Intercept ALL network requests (including HTTP 302 redirects, iframes, and subresources)
+    // Intercept ALL network requests across the main page AND attached child workers/OOP iframes
     client.on('Fetch.requestPaused', (params, sid) => {
-      if (sid !== sessionId) return;
+      const targetSid = sid || sessionId;
+      if (!attachedSessions.has(targetSid)) return;
       const reqUrl = String(params.request?.url || '');
       const resourceType = String(params.resourceType || '');
       const verdict = isSubrequestAllowed(reqUrl, resourceType);
@@ -549,13 +534,59 @@ export async function recordUiSession({
           resourceType,
           reason: verdict.reason,
         });
-        void send('Fetch.failRequest', {
-          requestId: params.requestId,
-          errorReason: 'BlockedByClient',
-        }).catch(() => {});
+        void client
+          .send(
+            'Fetch.failRequest',
+            { requestId: params.requestId, errorReason: 'BlockedByClient' },
+            targetSid
+          )
+          .catch(() => {});
         return;
       }
-      void send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+      void client
+        .send('Fetch.continueRequest', { requestId: params.requestId }, targetSid)
+        .catch(() => {});
+    });
+
+    // Pause newly created popups, OOP iframes, and Web Workers BEFORE they execute a single request
+    client.on('Target.attachedToTarget', (params) => {
+      const childSid = params?.sessionId;
+      const info = params?.targetInfo;
+      if (!childSid || !info || info.targetId === targetId) return;
+      if (info.type === 'page') {
+        blockedRequests.push({
+          ts: Date.now(),
+          url: String(info.url || 'popup'),
+          resourceType: 'PopupTarget',
+          reason: 'Blocked popup / new tab target before startup',
+        });
+        void client.send('Target.closeTarget', { targetId: info.targetId }).catch(() => {});
+        return;
+      }
+      attachedSessions.add(childSid);
+      void (async () => {
+        try {
+          await client.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, childSid);
+        } catch {
+          // target types without Fetch domain still resume safely below
+        }
+        try {
+          await client.send('Runtime.runIfWaitingForDebugger', {}, childSid);
+        } catch {
+          // ignore if target already closed
+        }
+      })();
+    });
+
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Log.enable');
+    await send('Network.enable');
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+    await send('Target.setAutoAttach', {
+      autoAttach: true,
+      waitForDebuggerOnStart: true,
+      flatten: true,
     });
 
     await send('Emulation.setDeviceMetricsOverride', {

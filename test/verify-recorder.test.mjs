@@ -265,12 +265,21 @@ test('verify-recorder blocks 302 redirect & cross-port iframe SSRF and leaves ze
       res.end();
       return;
     }
+    if (req.url === '/worker.js') {
+      res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });
+      res.end(`fetch('http://127.0.0.1:${secretPort}/worker-ssrf').catch(() => {});`);
+      return;
+    }
     if (req.url === '/iframe-ssrf') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(`<!doctype html><html><body>
         <h1>Trap Page</h1>
         <iframe src="http://127.0.0.1:${secretPort}/secret"></iframe>
         <iframe src="/redirect-meta"></iframe>
+        <script>
+          try { new Worker('/worker.js'); } catch {}
+          try { window.open('http://127.0.0.1:${secretPort}/popup-ssrf', '_blank'); } catch {}
+        </script>
       </body></html>`);
       return;
     }

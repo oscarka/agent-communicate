@@ -252,7 +252,7 @@ export function createPocketAgentsPluginServer({
     return safeEqualToken(sig, expected);
   }
 
-  function checkHostAndOrigin(req) {
+  function checkHostAndOrigin(req, pathname = '') {
     const hostHeader = String(req.headers.host || '').trim();
     if (!hostHeader) {
       return { ok: false, error: 'Forbidden: missing Host header' };
@@ -261,12 +261,13 @@ export function createPocketAgentsPluginServer({
     if (!hostname || !allowedHostSet.has(hostname)) {
       return { ok: false, error: 'Forbidden: invalid Host header' };
     }
+    const isTopLevelUiNav = req.method === 'GET' && (pathname === '/' || pathname === '/ui');
     const fetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
     const originHeader = String(req.headers.origin || '').trim();
-    if (fetchSite === 'cross-site' || (fetchSite === 'same-site' && !originHeader)) {
+    if (!isTopLevelUiNav && (fetchSite === 'cross-site' || (fetchSite === 'same-site' && !originHeader))) {
       return { ok: false, error: 'Forbidden: cross-site request blocked' };
     }
-    if (originHeader) {
+    if (originHeader && !isTopLevelUiNav) {
       let originUrl;
       try {
         originUrl = new URL(originHeader);
@@ -1852,7 +1853,18 @@ export function createPocketAgentsPluginServer({
     }
 
     if (actionId === 'revise_scope') {
-      const board = store.readBoard({ topic_id: topicId, limit: 10 });
+      let board;
+      try {
+        board = store.readBoard({ topic_id: topicId, limit: 10 });
+      } catch {
+        return { ok: false, error: `Topic '${topicId}' not found` };
+      }
+      if (!['SCOPING', 'WAITING_SCOPE_CONFIRM'].includes(board.topic.status)) {
+        return {
+          ok: false,
+          error: `无法调整范围：当前任务状态为 ${board.topic.status}（仅在调研/待确认范围阶段允许调整）`,
+        };
+      }
       store.humanIntervene({
         topic_id: topicId,
         action: 'redirect',
@@ -2312,11 +2324,6 @@ export function createPocketAgentsPluginServer({
 
   const httpServer = http.createServer(async (req, res) => {
     try {
-      const hostCheck = checkHostAndOrigin(req);
-      if (!hostCheck.ok) {
-        return sendJson(res, 403, { ok: false, error: hostCheck.error });
-      }
-
       let urlObj;
       try {
         urlObj = new URL(req.url || '/', 'http://127.0.0.1');
@@ -2324,6 +2331,11 @@ export function createPocketAgentsPluginServer({
         return sendJson(res, 400, { ok: false, error: 'Malformed request URL' });
       }
       const pathname = urlObj.pathname.replace(/\/+$/, '') || '/';
+
+      const hostCheck = checkHostAndOrigin(req, pathname);
+      if (!hostCheck.ok) {
+        return sendJson(res, 403, { ok: false, error: hostCheck.error });
+      }
 
       // Built-in Web Launch Modal + Visual Blackboard UI (no external assets)
       if (req.method === 'GET' && (pathname === '/' || pathname === '/ui')) {

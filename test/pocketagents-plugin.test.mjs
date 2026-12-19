@@ -979,6 +979,36 @@ test('HTTP security hardening: mandatory default token, CSRF/DNS-rebinding guard
       body: JSON.stringify({ goal: 'csrf' }),
     });
     assert.equal(textPost.status, 403);
+
+    // 14. Top-level cross-port navigation to GET / and GET /ui (e.g. clicking link from PocketAgents) returns 200,
+    // while same-site API fetch without Origin STILL returns 403!
+    const navUi = await fetch(`${h.baseUrl}/`, {
+      headers: {
+        'Sec-Fetch-Site': 'same-site',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Dest': 'document',
+      },
+    });
+    assert.equal(navUi.status, 200);
+    const sameSiteApi = await fetch(`${h.baseUrl}/api/ui/state`, {
+      headers: {
+        Authorization: `Bearer ${h.plugin.accessToken}`,
+        'Sec-Fetch-Site': 'same-site',
+        'Sec-Fetch-Mode': 'cors',
+        'Sec-Fetch-Dest': 'empty',
+      },
+    });
+    assert.equal(sameSiteApi.status, 403);
+
+    // 15. /api/action revise_scope on APPROVED topic MUST be rejected (prevents stale card button reset)
+    const badActionRevise = await h.post('/api/action', {
+      actionId: 'revise_scope',
+      payload: { topicId: topic.id },
+      inputText: 'Try to reset approved topic via /api/action',
+      project: 'demo-app',
+    });
+    assert.equal(badActionRevise.status, 400);
+    assert.equal(h.plugin.store.readBoard({ topic_id: topic.id }).topic.status, 'APPROVED');
   } finally {
     await h.cleanup();
   }

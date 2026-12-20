@@ -1,7 +1,7 @@
 {
   "name": "relay",
   "displayName": "Multi-Host Relay · 多机接力",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Official PocketAgents Multi-Host Relay plugin — zero-dependency multi-agent blackboard with hard round caps, evidence-gated reviews, and unattended Headless Chrome video recording.",
   "logo": "assets/logo.svg",
   "author": "oscarka",

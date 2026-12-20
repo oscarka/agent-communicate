@@ -9,7 +9,7 @@ import { recordUiSession } from './verify-recorder.mjs';
 
 const SERVER_INFO = {
   name: 'pocketagents-plugin-relay',
-  version: '0.4.0',
+  version: '0.4.1',
 };
 
 const store = new BlackboardStore(DEFAULT_DB_PATH);

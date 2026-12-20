@@ -1009,6 +1009,20 @@ test('HTTP security hardening: mandatory default token, CSRF/DNS-rebinding guard
     });
     assert.equal(badActionRevise.status, 400);
     assert.equal(h.plugin.store.readBoard({ topic_id: topic.id }).topic.status, 'APPROVED');
+
+    // 16. Manifest metadata parity and direct refresh_panel quick action
+    const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+    const pluginJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'plugin.json'), 'utf8'));
+    const paManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'pocketagents-plugin.json'), 'utf8'));
+    const healthRes = await fetch(`${h.baseUrl}/health`);
+    const healthData = await healthRes.json();
+    assert.equal(pkgJson.version, healthData.version);
+    assert.equal(pluginJson.version, healthData.version);
+    assert.equal(paManifest.version, healthData.version);
+    const boardStatusAction = (paManifest.studioPanel?.quickActions || []).find((q) => q.id === 'board-status');
+    assert.ok(boardStatusAction, 'board-status quick action must exist');
+    assert.equal(boardStatusAction.action, 'refresh_panel');
   } finally {
     await h.cleanup();
   }

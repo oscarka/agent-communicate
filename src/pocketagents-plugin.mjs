@@ -18,7 +18,7 @@ import {
 } from './dispatch-prompts.mjs';
 import { renderDashboardHtml } from './dashboard-ui.mjs';
 
-const PLUGIN_VERSION = '0.4.0';
+const PLUGIN_VERSION = '0.4.1';
 const MAX_BODY_BYTES = 1_048_576; // 1 MB
 
 function normalizeWorkspaceKey({ project = '', cwd = '' } = {}) {

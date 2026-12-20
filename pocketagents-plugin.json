@@ -4,7 +4,7 @@
   "name": "多机接力",
   "shortLabel": "🔁 多机接力",
   "icon": "🔁",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "PocketAgents 官方多机接力插件：跨电脑 Builder/Verifier 自动接力闭环、硬轮次上限、有证据才打回、无人值守 Chrome 录屏审校与可视化接力大屏。",
   "author": "oscarka",
   "homepage": "https://github.com/oscarka/pocketagents-plugin-relay",
@@ -118,6 +118,7 @@
       {
         "id": "board-status",
         "label": "🔁 查看接力进度",
+        "action": "refresh_panel",
         "prompt": "请调用 board 的 read_board 工具，简明汇报当前最新多机接力任务的轮次进度、已锁定通过项以及待修复的 P0/P1 问题。"
       },
       {

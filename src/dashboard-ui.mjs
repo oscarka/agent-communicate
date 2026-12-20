@@ -2,7 +2,7 @@
  * Built-in Web Launch Modal + Visual Relay Blackboard Dashboard for pocketagents-plugin-relay.
  * Served directly at GET / on the PocketAgents plugin server (zero external assets).
  */
-export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.4.0' } = {}) {
+export function renderDashboardHtml({ defaultMaxRounds = 10, pluginVersion = '0.4.1' } = {}) {
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
